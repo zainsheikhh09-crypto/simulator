@@ -1,0 +1,207 @@
+@page "/"
+@rendermode InteractiveServer
+
+<main>
+<h1>Queue Simulator</h1>
+<p class="sub">Discrete event simulation: one or more servers, FIFO or priority queue.</p>
+
+<div class="card"><h2>1 · System</h2>
+    <div class="row">
+        <label>Customers<input type="number" min="1" max="1000" @bind="settings.Customers" /></label>
+        <label>Servers<input type="number" min="1" max="10" @bind="settings.Servers" /></label>
+    </div>
+    <div class="seg">
+        <button type="button" class="@(!settings.UsePriority ? "on" : "")" @onclick="() => settings.UsePriority = false">FIFO queue</button>
+        <button type="button" class="@(settings.UsePriority ? "on" : "")" @onclick="() => settings.UsePriority = true">Priority queue</button>
+    </div>
+    @if (settings.UsePriority)
+    {
+        <label class="check"><input type="checkbox" @bind="settings.Preemptive" /> A better priority can interrupt a running customer (preemptive)</label>
+        <label>Priorities, one per customer (1 = highest)
+            <textarea rows="2" placeholder="e.g. 2 1 2 1 3 1" @bind="settings.Priorities" @bind:event="oninput"></textarea></label>
+    }
+</div>
+
+<div class="card"><h2>2 · Arrivals (Poisson)</h2>
+    <label>Mean time between arrivals (minutes)<input type="number" step="any" min="0" @bind="settings.ArrivalMean" /></label>
+    <label class="check"><input type="checkbox" @bind="settings.FirstAtZero" /> First customer arrives at time 0</label>
+</div>
+
+<div class="card"><h2>3 · Service times</h2>
+    <div class="seg">
+        <button type="button" class="@(settings.Service == ServiceType.Exponential ? "on" : "")" @onclick="() => settings.Service = ServiceType.Exponential">Exponential</button>
+        <button type="button" class="@(settings.Service == ServiceType.Uniform ? "on" : "")" @onclick="() => settings.Service = ServiceType.Uniform">Uniform</button>
+    </div>
+    @if (settings.Service == ServiceType.Exponential)
+    {
+        <label>Mean service time (minutes)<input type="number" step="any" min="0" @bind="settings.ServiceMean" /></label>
+    }
+    else
+    {
+        <div class="row">
+            <label>Minimum a (minutes)<input type="number" step="any" min="0" @bind="settings.ServiceMin" /></label>
+            <label>Maximum b (minutes)<input type="number" step="any" min="0" @bind="settings.ServiceMax" /></label>
+        </div>
+    }
+    <p class="hint">Times are rounded to whole minutes (at least 1 minute).</p>
+</div>
+
+<div class="card"><h2>4 · Random numbers</h2>
+    <div class="seg">
+        <button type="button" class="@(!settings.ManualRandoms ? "on" : "")" @onclick="() => settings.ManualRandoms = false">Generate for me</button>
+        <button type="button" class="@(settings.ManualRandoms ? "on" : "")" @onclick="() => settings.ManualRandoms = true">I will type them</button>
+    </div>
+    @if (!settings.ManualRandoms)
+    {
+        <label>Seed (the same seed gives the same numbers)<input type="number" @bind="settings.Seed" /></label>
+    }
+    else
+    {
+        <label>Arrival random numbers (@ArrivalsNeeded() needed, each above 0 and at most 1)
+            <textarea rows="2" placeholder="e.g. 0.96 0.60 0.80" @bind="settings.ArrivalRandoms" @bind:event="oninput"></textarea></label>
+        <label>Service random numbers (@settings.Customers needed)
+            <textarea rows="2" placeholder="e.g. 0.0522 0.3417" @bind="settings.ServiceRandoms" @bind:event="oninput"></textarea></label>
+    }
+</div>
+
+<div class="card"><button class="go" @onclick="Run">Run simulation</button></div>
+
+@if (error != null) { <div class="card err">@error</div> }
+
+@if (res != null)
+{
+    <div class="card"><h2>Gantt chart</h2>
+        <div class="gantt">
+        @for (int k = 1; k <= res.Servers; k++)
+        {
+            int cursor = 0;
+            bool first = true;
+            <div class="grow">
+                <div class="gname">Server @k</div>
+                <div class="track">
+                @foreach (Segment g in res.Segments.Where(x => x.Server == k))
+                {
+                    int gap = g.Start - cursor;
+                    int len = g.End - g.Start;
+                    <div class="seg2" style="margin-left:@(gap * Scale)px;width:@(len * Scale)px">
+                        <div class="gbox" title="@Label(g)">@Label(g)</div>
+                        <div class="gtimes">
+                            @if (first || gap > 0) { <span class="l">@g.Start</span> }
+                            <span class="r">@g.End</span>
+                        </div>
+                        <div class="gbrk"></div>
+                        <div class="gmin">@len</div>
+                    </div>
+                    cursor = g.End;
+                    first = false;
+                }
+                </div>
+            </div>
+        }
+        </div>
+        <p class="hint">Boxes show who is being served, the times under the edges are clock times, and the number at the bottom is the minutes served. A customer who was interrupted appears in more than one box.</p>
+    </div>
+
+    <div class="card"><h2>Customer table</h2>
+        <div class="scroll"><table>
+            <thead><tr>
+                <th>Cust</th>
+                @if (res.UsePriority) { <th>Priority</th> }
+                <th>Random (arrival)</th><th>Inter-arrival</th><th>Arrival</th>
+                <th>Random (service)</th><th>Service</th>
+                <th>Start</th><th>End</th><th>Turnaround</th><th>Wait</th><th>Response</th>
+            </tr></thead>
+            <tbody>
+            @foreach (Customer c in res.Customers)
+            {
+                <tr>
+                    <td>@("C" + c.Id)</td>
+                    @if (res.UsePriority) { <td>@c.Priority</td> }
+                    <td>@(c.RandomArrival > 0 ? c.RandomArrival.ToString("F4") : "-")</td>
+                    <td>@c.InterArrival</td><td>@c.Arrival</td>
+                    <td>@c.RandomService.ToString("F4")</td><td>@c.Service</td>
+                    <td>@c.Start</td><td>@c.End</td><td>@c.Turnaround</td><td>@c.Wait</td><td>@c.Response</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        <p class="hint">Turnaround = End − Arrival. Wait = Turnaround − Service. Response = first Start − Arrival.</p>
+    </div>
+
+    <div class="card"><h2>Performance measures</h2>
+        <div class="grid">
+            <div class="m"><span>Total simulation time</span><b>@res.Report.TotalTime min</b></div>
+            <div class="m"><span>Avg inter-arrival time</span><b>@Num(res.Report.AvgInterArrival)</b></div>
+            <div class="m"><span>Avg service time</span><b>@Num(res.Report.AvgService)</b></div>
+            <div class="m"><span>Avg turnaround time</span><b>@Num(res.Report.AvgTurnaround)</b></div>
+            <div class="m"><span>Avg wait time</span><b>@Num(res.Report.AvgWait)</b></div>
+            <div class="m"><span>Avg response time</span><b>@Num(res.Report.AvgResponse)</b></div>
+            <div class="m"><span>Probability of waiting</span><b>@Num(res.Report.ProbWait)</b></div>
+            <div class="m"><span>Avg queue length</span><b>@Num(res.Report.AvgQueueLength)</b></div>
+            <div class="m"><span>Server utilization</span><b>@Pct(res.Report.Utilization)</b></div>
+            @if (res.Servers > 1)
+            {
+                for (int k = 0; k < res.Servers; k++)
+                {
+                    <div class="m"><span>Server @(k + 1) utilization</span><b>@Pct(res.Report.ServerUtilization[k])</b></div>
+                }
+            }
+        </div>
+        <p class="hint">Utilization = busy time ÷ (servers × total time). Avg queue length = total waiting minutes ÷ total time.</p>
+    </div>
+
+    @if (res.UsePriority)
+    {
+        <div class="card"><h2>Priority-wise averages</h2>
+            <div class="scroll"><table>
+                <thead><tr><th>Priority</th><th>Customers</th><th>Avg turnaround</th><th>Avg wait</th><th>Avg response</th><th>Avg service</th></tr></thead>
+                <tbody>
+                @foreach (PriorityRow p in res.Report.ByPriority)
+                {
+                    <tr><td>@p.Priority</td><td>@p.Count</td><td>@Num(p.AvgTurnaround)</td><td>@Num(p.AvgWait)</td><td>@Num(p.AvgResponse)</td><td>@Num(p.AvgService)</td></tr>
+                }
+                </tbody>
+            </table></div>
+        </div>
+    }
+
+    <div class="card"><h2>Poisson table used for arrival times</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Minutes between arrivals</th><th>Cumulative probability</th><th>Random number from</th></tr></thead>
+            <tbody>
+            @for (int x = 0; x < res.CumTable.Count; x++)
+            {
+                <tr><td>@x</td><td>@res.CumTable[x].ToString("F4")</td><td>@(x == 0 ? "0.0001" : (res.CumTable[x - 1] + 0.0001).ToString("F4"))</td></tr>
+            }
+            </tbody>
+        </table></div>
+    </div>
+}
+</main>
+
+@code {
+    const int Scale = 26;               // pixels per minute on the Gantt chart
+    Settings settings = new Settings();
+    SimResult? res;
+    string? error;
+
+    void Run()
+    {
+        try { res = Simulator.Run(settings); error = null; }
+        catch (Exception ex) { res = null; error = ex.Message; }
+    }
+
+    int ArrivalsNeeded()
+    {
+        return settings.FirstAtZero ? settings.Customers - 1 : settings.Customers;
+    }
+
+    string Label(Segment g)
+    {
+        if (res!.UsePriority) return "C" + g.CustomerId + " (P" + g.Priority + ")";
+        return "C" + g.CustomerId;
+    }
+
+    string Num(double v) { return v.ToString("F2"); }
+    string Pct(double v) { return (v * 100).ToString("F1") + "%"; }
+}
