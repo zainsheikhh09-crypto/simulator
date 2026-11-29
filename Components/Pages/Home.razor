@@ -17,8 +17,23 @@
     @if (settings.UsePriority)
     {
         <label class="check"><input type="checkbox" @bind="settings.Preemptive" /> A better priority can interrupt a running customer (preemptive)</label>
-        <label>Priorities, one per customer (1 = highest)
-            <textarea rows="2" placeholder="e.g. 2 1 2 1 3 1" @bind="settings.Priorities" @bind:event="oninput"></textarea></label>
+        <div class="seg">
+            <button type="button" class="@(settings.GeneratePriorities ? "on" : "")" @onclick="() => settings.GeneratePriorities = true">Generate priorities</button>
+            <button type="button" class="@(!settings.GeneratePriorities ? "on" : "")" @onclick="() => settings.GeneratePriorities = false">I will type them</button>
+        </div>
+        @if (settings.GeneratePriorities)
+        {
+            <div class="row">
+                <label>Priority from (1 = highest)<input type="number" min="1" @bind="settings.PriorityMin" /></label>
+                <label>Priority to<input type="number" min="1" @bind="settings.PriorityMax" /></label>
+            </div>
+            <p class="hint">Each customer gets a whole number in this range, using the seed. A smaller number is served first.</p>
+        }
+        else
+        {
+            <label>Priorities, one per customer (1 = highest)
+                <textarea rows="2" placeholder="e.g. 2 1 2 1 3 1" @bind="settings.Priorities" @bind:event="oninput"></textarea></label>
+        }
     }
 </div>
 
@@ -51,7 +66,7 @@
         <button type="button" class="@(!settings.ManualRandoms ? "on" : "")" @onclick="() => settings.ManualRandoms = false">Generate for me</button>
         <button type="button" class="@(settings.ManualRandoms ? "on" : "")" @onclick="() => settings.ManualRandoms = true">I will type them</button>
     </div>
-    @if (!settings.ManualRandoms)
+    @if (!settings.ManualRandoms || (settings.UsePriority && settings.GeneratePriorities))
     {
         <label>Seed (the same seed gives the same numbers)<input type="number" @bind="settings.Seed" /></label>
     }
@@ -107,8 +122,8 @@
             <thead><tr>
                 <th>Cust</th>
                 @if (res.UsePriority) { <th>Priority</th> }
-                <th>Random (arrival)</th><th>Inter-arrival</th><th>Arrival</th>
-                <th>Random (service)</th><th>Service</th>
+                <th>Inter-arrival</th><th>Arrival</th>
+                <th>Service</th>
                 <th>Start</th><th>End</th><th>Turnaround</th><th>Wait</th><th>Response</th>
             </tr></thead>
             <tbody>
@@ -117,9 +132,8 @@
                 <tr>
                     <td>@("C" + c.Id)</td>
                     @if (res.UsePriority) { <td>@c.Priority</td> }
-                    <td>@(c.RandomArrival > 0 ? c.RandomArrival.ToString("F4") : "-")</td>
                     <td>@c.InterArrival</td><td>@c.Arrival</td>
-                    <td>@c.RandomService.ToString("F4")</td><td>@c.Service</td>
+                    <td>@c.Service</td>
                     <td>@c.Start</td><td>@c.End</td><td>@c.Turnaround</td><td>@c.Wait</td><td>@c.Response</td>
                 </tr>
             }
@@ -175,6 +189,27 @@
             }
             </tbody>
         </table></div>
+    </div>
+
+    <div class="card"><h2>Random numbers used</h2>
+        <div class="scroll"><table>
+            <thead><tr>
+                <th>Cust</th>
+                <th>Random (arrival)</th>
+                <th>Random (service)</th>
+            </tr></thead>
+            <tbody>
+            @foreach (Customer c in res.Customers)
+            {
+                <tr>
+                    <td>@("C" + c.Id)</td>
+                    <td>@(c.RandomArrival > 0 ? c.RandomArrival.ToString("F4") : "-")</td>
+                    <td>@c.RandomService.ToString("F4")</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        <p class="hint">The first customer has no arrival random number when they arrive at time 0.</p>
     </div>
 }
 </main>
