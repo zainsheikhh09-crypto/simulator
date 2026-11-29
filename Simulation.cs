@@ -13,6 +13,9 @@ public class Settings
     public int Servers { get; set; } = 1;
     public bool UsePriority { get; set; } = false;     // false = FIFO, true = priority queue
     public bool Preemptive { get; set; } = true;       // priority only: may a better priority interrupt a running customer?
+    public bool GeneratePriorities { get; set; } = true; // priority only: draw a priority for each customer
+    public int PriorityMin { get; set; } = 1;          // inclusive, 1 = highest
+    public int PriorityMax { get; set; } = 3;          // inclusive
     public string Priorities { get; set; } = "";       // one per customer, 1 = highest, e.g. "2 1 2 1 3 1"
 
     public double ArrivalMean { get; set; } = 2.65;    // Poisson mean (minutes between arrivals)
@@ -144,6 +147,13 @@ public static class Simulator
             throw new ArgumentException("Service mean must be greater than 0.");
         if (s.Service == ServiceType.Uniform && (s.ServiceMin < 0 || s.ServiceMax <= s.ServiceMin))
             throw new ArgumentException("For uniform service, max must be greater than min (and min at least 0).");
+        if (s.UsePriority && s.GeneratePriorities)
+        {
+            if (s.PriorityMin < 1)
+                throw new ArgumentException("Priority range must start at 1 or higher (1 = highest).");
+            if (s.PriorityMax < s.PriorityMin)
+                throw new ArgumentException("Priority range maximum must be at least the minimum.");
+        }
     }
 
     // ---------- random numbers ----------
@@ -233,23 +243,32 @@ public static class Simulator
     {
         int n = s.Customers;
 
-        // priorities (only used by the priority queue)
-        List<int> priorities = new List<int>();
-        if (s.UsePriority)
-        {
-            foreach (double p in ParseNumbers(s.Priorities))
-            {
-                if (p < 1 || p != Math.Floor(p))
-                    throw new ArgumentException("Priorities must be whole numbers, 1 or higher (1 = highest).");
-                priorities.Add((int)p);
-            }
-            if (priorities.Count < n)
-                throw new ArgumentException("Please enter one priority for each customer (you entered " + priorities.Count + ").");
-        }
-
         int arrivalsNeeded = s.FirstAtZero ? n - 1 : n;
         List<double> arrivalRandoms = GetRandoms(s.ManualRandoms, s.ArrivalRandoms, arrivalsNeeded, rng, "arrival");
         List<double> serviceRandoms = GetRandoms(s.ManualRandoms, s.ServiceRandoms, n, rng, "service");
+
+        // priorities (only used by the priority queue). Drawn after the arrival and
+        // service numbers so the same seed still produces the same times.
+        List<int> priorities = new List<int>();
+        if (s.UsePriority)
+        {
+            if (s.GeneratePriorities)
+            {
+                for (int i = 0; i < n; i++)
+                    priorities.Add(rng.Next(s.PriorityMin, s.PriorityMax + 1));
+            }
+            else
+            {
+                foreach (double p in ParseNumbers(s.Priorities))
+                {
+                    if (p < 1 || p != Math.Floor(p))
+                        throw new ArgumentException("Priorities must be whole numbers, 1 or higher (1 = highest).");
+                    priorities.Add((int)p);
+                }
+                if (priorities.Count < n)
+                    throw new ArgumentException("Please enter one priority for each customer (you entered " + priorities.Count + ").");
+            }
+        }
 
         List<Customer> customers = new List<Customer>();
         int clock = 0;
